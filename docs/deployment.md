@@ -2,7 +2,7 @@
 
 ## Build Instructions
 
-ioc2rpz requires Erlang/OTP 24.0+ and rebar3.
+ioc2rpz requires Erlang/OTP 27.0+ and rebar3.
 
 ### Compile
 

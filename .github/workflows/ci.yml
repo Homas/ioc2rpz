@@ -18,22 +18,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # rebar.config declares {minimum_otp_vsn, "25.0"}; test the floor and
-        # the line the Docker image ships (erlang:29-alpine) so neither drifts
-        # out of support unnoticed. OTP 25 is the real floor:
-        # ioc2rpz_db:write_db_pkt/3 uses erlang:process_info(Pid, parent),
-        # which OTP 24 does not have.
-        # rebar3 is pinned per OTP line because it only supports the three
-        # newest OTP releases (see the compatibility table in rebar3's README):
-        # 3.24.0 covers OTP 25-27, 3.28.0 covers OTP 27-29.
+        # Only the line the Docker image ships (erlang:29-alpine) is tested.
+        # OTP 25 was dropped: builds.hex.pm has no OTP 25 build for
+        # ubuntu-latest (26.04), so setup-beam failed, and OTP 25/26 get no
+        # more fixes (no patched release for CVE-2026-124286).
+        # rebar3 is pinned because each release supports only the three newest
+        # OTP releases (see the compatibility table in rebar3's README):
+        # 3.28.0 covers OTP 27-29.
         include:
-          - otp: '25'
-            rebar3: '3.24.0'
           - otp: '29'
             rebar3: '3.28.0'
     name: OTP ${{ matrix.otp }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: erlef/setup-beam@v1
         with:
@@ -41,7 +38,7 @@ jobs:
           rebar3-version: ${{ matrix.rebar3 }}
 
       - name: Cache rebar3 build artifacts
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.cache/rebar3
@@ -59,8 +56,8 @@ jobs:
       - name: Xref
         run: rebar3 xref
 
-      # dialyzer only on the current OTP: the PLT differs per release and the
-      # older line reports findings that are not actionable on modern OTP.
+      # dialyzer only on the current OTP: the PLT differs per release, so keep
+      # this guard if an older OTP line is added back to the matrix.
       # Non-blocking for now: 55 pre-existing warnings remain, almost all of
       # them noise (the mnesia clauses behind ?DBStorage == ets, dead code, and
       # defensive patterns dialyzer proves unreachable). See "Dialyzer
