@@ -14,7 +14,7 @@
 
 %% @doc UDP DNS listener worker implemented as a gen_server.
 %%
-%% Each instance opens a UDP socket on port 53 (bound to a specific IP or
+%% Each instance opens a UDP socket on `?Port' (53; bound to a specific IP or
 %% wildcard) and receives DNS packets via active-mode messaging. Incoming
 %% packets are dispatched to {@link ioc2rpz:parse_dns_request/3} in a
 %% spawned process so the listener is never blocked by query processing.
@@ -35,7 +35,7 @@
 start_ioc2rpz_udp(IP,Params) ->
   gen_server:start_link(?MODULE, [IP,Params], []).
 
-%% @doc Initializes the UDP worker by opening a UDP socket on port 53.
+%% @doc Initializes the UDP worker by opening a UDP socket on `?Port'.
 %%
 %% When `IP' is a non-empty string, the socket is bound to that specific
 %% address. Otherwise it binds to all interfaces for the given IP version.
@@ -51,12 +51,18 @@ start_ioc2rpz_udp(IP,Params) ->
 %% @param IP The IP address to bind to, or empty string for wildcard.
 %% @param Params List beginning with IP version (`inet' | `inet6').
 %% @returns `{ok, State}' with the opened UDP socket stored in state.
+%The port is ?Port, the same as the TCP listener (it used to be a literal 53, so
+%changing ?Port moved only TCP). The address arrives as a string (the IPv6 env
+%value) and is parsed as in ioc2rpz_proc_sup:open_tcp_sockets/2: passing the
+%string itself as {ip, IP} made gen_udp:open/2 raise badarg, which stopped the
+%application from starting whenever a specific IPv6 address was configured.
 init([IP,[IPver|_]=Params]) when IP /=""->
-  {ok, UDPSocket} = gen_udp:open(53, [{ip, IP},IPver,binary, {active, true},{read_packets, 100},{recbuf, 65535}]),
+  {ok, IPAddr} = inet:parse_address(IP),
+  {ok, UDPSocket} = gen_udp:open(?Port, [{ip, IPAddr},IPver,binary, {active, true},{read_packets, 100},{recbuf, 65535}]),
   {ok, #state{socket=UDPSocket, params=Params}};
 
 init([_IP,[IPver|_]=Params]) ->
-  {ok, UDPSocket} = gen_udp:open(53, [IPver,binary, {active, true},{read_packets, 100},{recbuf, 65535}]),
+  {ok, UDPSocket} = gen_udp:open(?Port, [IPver,binary, {active, true},{read_packets, 100},{recbuf, 65535}]),
   {ok, #state{socket=UDPSocket, params=Params}}.
 
 

@@ -16,8 +16,10 @@
 
 # Pinned to a specific Erlang/OTP minor line rather than the floating `alpine`
 # tag, so a rebuild produces the same runtime. For a fully reproducible build
-# replace the tag with a digest: FROM erlang:27-alpine@sha256:<digest>
-FROM erlang:27-alpine
+# replace the tag with a digest: FROM erlang:29-alpine@sha256:<digest>
+# OTP 29 compiles the code unchanged but warns about deprecated `catch Expr`
+# expressions - see "Deprecated `catch Expr`" in TODO.md.
+FROM erlang:29-alpine
 
 # MAINTAINER is deprecated; LABEL is the supported form.
 LABEL org.opencontainers.image.authors="Vadim Pavlov <ioc2rpz@gmail.com>" \

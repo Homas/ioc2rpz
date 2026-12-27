@@ -660,14 +660,28 @@ get_zone_info(ets,Zone,ixfr) ->
   %% Prefer the new 6-field row (trailing source-list signature, '$5'); fall
   %% back to the legacy 5-field row for pre-upgrade cached zones so loading
   %% still works. (Full migration tolerance is task 15.)
-  case ets:match(rpz_ixfr_table,{{ixfr_rpz_cfg,Zone#rpz.zone},'$0','$1','$2','$3','$4','$5'}) of
-    [] -> ets:match(rpz_ixfr_table,{{ixfr_rpz_cfg,Zone#rpz.zone},'$0','$1','$2','$3','$4'});
-    New -> New
-  end;
+  %%
+  %% The table is a duplicate_bag, and builds before save_ixfr_zone_info/2
+  %% replaced the row left one duplicate per save (also in DB files written by
+  %% them, and two concurrent saves can still interleave). Callers expect at most
+  %% one row, so keep only the newest (largest ixfr_update_time, '$3').
+  newest_ixfr_row(
+    case ets:match(rpz_ixfr_table,{{ixfr_rpz_cfg,Zone#rpz.zone},'$0','$1','$2','$3','$4','$5'}) of
+      [] -> ets:match(rpz_ixfr_table,{{ixfr_rpz_cfg,Zone#rpz.zone},'$0','$1','$2','$3','$4'});
+      New -> New
+    end);
 get_zone_info(mnesia,_Zone,axfr) ->
   ok;
 get_zone_info(mnesia,_Zone,ixfr) ->
   ok.
+
+%% @doc Reduces the ixfr_rpz_cfg matches of one zone to the newest row.
+%% A row is `[ZoneStr, Serial, SerialIXFR, IXFRUpdateTime, NZUpdateTime | _]'.
+%% @private
+newest_ixfr_row(Rows) when length(Rows) > 1 ->
+  [lists:last(lists:sort(fun(A, B) -> lists:nth(4, A) =< lists:nth(4, B) end, Rows))];
+newest_ixfr_row(Rows) ->
+  Rows.
 
 %% @doc Retrieves configuration metadata for all zones in the cache.
 %%
@@ -775,6 +789,18 @@ save_ixfr_zone_info(ets,Zone) ->
   %% Append the ordered-source-name signature as the trailing element so a
   %% source-list change (added/removed/reordered sources) is detectable across
   %% restarts. The compare/forceAXFR logic reads it in task 3.2.
+  %%
+  %% rpz_ixfr_table is a duplicate_bag, so a bare insert ADDED a row on every
+  %% save (every config reload, and every update when ?SaveETS is on) instead of
+  %% replacing it. With two rows get_zone_info/2 returns two matches, which no
+  %% clause of ioc2rpz_sup:load_ixfr_zone_info/2 accepts, so from the second
+  %% reload on every cached zone that the reload did not change was loaded as
+  %% `notready'. merge_rpz_stats/2 then carried over its recent update_time, so
+  %% the scheduler did not rebuild it until axfr_time had passed (IXFR, when
+  %% enabled, set it back to ready after ixfr_time): the zone answered
+  %% "RPZ not ready" in the meantime. Deleting by key removes the current and the
+  %% legacy 5-field row shapes, which share the key.
+  ets:delete(rpz_ixfr_table, {ixfr_rpz_cfg,Zone#rpz.zone}),
   ets:insert(rpz_ixfr_table, {{ixfr_rpz_cfg,Zone#rpz.zone},Zone#rpz.zone_str,Zone#rpz.serial,Zone#rpz.serial_ixfr,Zone#rpz.ixfr_update_time,Zone#rpz.ixfr_nz_update_time,source_signature(Zone#rpz.sources)});
 save_ixfr_zone_info(mnesia,_Zone) ->
   ok.

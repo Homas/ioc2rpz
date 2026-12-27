@@ -682,7 +682,7 @@ read_config3([],reload,Srv,Keys,_Key_Groups,WhiteLists,Sources,RPZ)  ->
   %% only covers cached zones and zeroes non-cached/online ones). New zones have
   %% no match in RPZ_C and keep their parsed values; force-update zones keep the
   %% carried-over last-completed counts (status=forceAXFR signals they are stale).
-  RPZ_V_M = [ merge_rpz_stats(X, RPZ_C) || X <- RPZ_V ],
+  RPZ_V_M = [ keep_pending_force_axfr(merge_rpz_stats(X, RPZ_C), RPZ_C) || X <- RPZ_V ],
 
   [ ets:delete(cfg_table, [rpz,X#rpz.zone]) || X <- RPZ_D ],
   [ ets:insert(cfg_table, {[rpz,X#rpz.zone],X#rpz.zone,X}) || X <- RPZ_V_M ],
@@ -901,6 +901,25 @@ merge_rpz_stats(New, OldList) ->
               update_time         = Old#rpz.update_time,
               ixfr_update_time    = Old#rpz.ixfr_update_time,
               ixfr_nz_update_time = Old#rpz.ixfr_nz_update_time}
+  end.
+
+%% @doc Keep a forced rebuild that is still pending across a configuration reload.
+%%
+%% A reload marks changed zones `forceAXFR', and the scheduler starts the
+%% rebuild on its next run (up to `?ZoneRefTime' later). The freshly-parsed
+%% record of a zone that the NEXT reload does not change gets its status from
+%% the saved zone info, which does not record `forceAXFR', so a second reload
+%% inside that window cancelled the rebuild: the zone kept serving content built
+%% from the previous configuration until `axfr_time' passed.
+%%
+%% @param New     The freshly-parsed (and stats-merged) `#rpz{}' record.
+%% @param OldList The pre-reload snapshot of `#rpz{}' records (`RPZ_C').
+%% @returns `New', with `status=forceAXFR' when the old record was `forceAXFR'.
+%% @private
+keep_pending_force_axfr(New, OldList) ->
+  case lists:keyfind(New#rpz.zone, #rpz.zone, OldList) of
+    #rpz{status = forceAXFR} -> New#rpz{status = forceAXFR};
+    _ -> New
   end.
 
 %% @doc Expand a key's group memberships into `{GroupName, KeyNameBin}' pairs.

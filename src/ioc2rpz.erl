@@ -1030,7 +1030,7 @@ send_TSIG_error(_, Socket, DNSId, OptB, OptE, Question, TSIG, [MSG,MSPG,QStr, QT
 %% @returns `{notsig, []}' if unsigned and no keys required,
 %%          `{noauth, []}' if unsigned and keys are required,
 %%          `{valid, TSIG}' if MAC and timestamp are valid,
-%%          `{badmac, []}' if MAC is invalid,
+%%          `{badmac, TSIG}' if MAC is invalid (the request's record, no key),
 %%          `{badtimegoodmac, TSIG}' if MAC is valid but timestamp is out of range,
 %%          `{keynotfound, TSIG}' if the key name is not in the server's key table.
 validate_REQ(_PH,_QDCOUNT,_ANCOUNT,_NSCOUNT,_ARCOUNT,_Question,_DNSRR,TSIG, KEYS)  when TSIG#dns_TSIG_RR.name == <<>>, KEYS /= [] ->
@@ -1052,10 +1052,13 @@ validate_REQ(PH,QDCOUNT,ANCOUNT,NSCOUNT,ARCOUNT,Question,DNSRR,TSIG, KEYS) when 
         end,
         case ioc2rpz_fun:constant_time_compare(CH_MAC, TSIG#dns_TSIG_RR.mac) of
           true when LTime >= RTimeL, LTime =< RTimeH -> ?logDebugMSG("Good timestamp ... Valid MAC~n",[]),      {valid,TSIG#dns_TSIG_RR{alg_str=Alg,key=KEY}};
-          false when LTime >= RTimeL, LTime =< RTimeH -> ?logDebugMSG("Good timestamp ... NOT Valid MAC~n",[]), {badmac,[]};
+          %badmac returns the request's TSIG record (not []): send_TSIG_error/9 needs
+          %its name/alg/time/fudge to build the BADSIG response. The key is not
+          %attached because the response to a bad MAC is not signed (RFC 8945 5.3.2).
+          false when LTime >= RTimeL, LTime =< RTimeH -> ?logDebugMSG("Good timestamp ... NOT Valid MAC~n",[]), {badmac,TSIG};
             %TODO 4.5.2 cache client time and if later request contains early time -> BADTIME
           true -> ?logDebugMSG("Bad timestamp ... Valid MAC ~n",[]),  {badtimegoodmac,TSIG#dns_TSIG_RR{alg_str=Alg,key=KEY}};
-          false -> ?logDebugMSG("Bad timestamp ... NOT Valid MAC ~n",[]), {badmac,[]}
+          false -> ?logDebugMSG("Bad timestamp ... NOT Valid MAC ~n",[]), {badmac,TSIG}
         end;
     {_,_} ->
         ?logDebugMSG("Key NOT found ~p ~p~n",[dombin_to_str(TSIG#dns_TSIG_RR.name), dombin_to_str(TSIG#dns_TSIG_RR.alg)]),
